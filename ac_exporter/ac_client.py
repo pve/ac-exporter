@@ -130,15 +130,19 @@ class ACClient:
         recordings = []
         for sco in root.findall(".//sco"):
             icon = sco.get("icon", "")
-            fmt = FORMAT_MAP.get(icon, "unknown")
+            is_cas = self._text(sco, "cas-delivered-recording") == "true"
 
-            # If no icon match, try to detect from filename
-            filename = self._text(sco, "filename") or ""
-            if fmt == "unknown":
-                if filename.endswith(".mp4"):
-                    fmt = "mp4"
-                elif filename.endswith(".flv"):
-                    fmt = "flv"
+            if is_cas:
+                fmt = "mp4"  # WebRTC/CAS recordings are already MP4
+            else:
+                fmt = FORMAT_MAP.get(icon, "unknown")
+                # If no icon match, try to detect from filename
+                filename = self._text(sco, "filename") or ""
+                if fmt == "unknown":
+                    if filename.endswith(".mp4"):
+                        fmt = "mp4"
+                    elif filename.endswith(".flv"):
+                        fmt = "flv"
 
             recordings.append({
                 "sco_id":      sco.get("sco-id"),
@@ -150,6 +154,7 @@ class ACClient:
                 "date_end":    self._text(sco, "date-end"),
                 "duration":    self._text(sco, "duration"),
                 "format":      fmt,
+                "is_cas":      is_cas,
             })
         return recordings
 
@@ -205,10 +210,15 @@ class ACClient:
 
     def get_recording_download_url(self, recording: dict) -> str:
         """
-        Construct the MP4 download URL for a recording.
-        AC serves the file at: <base_url><url_path>output/<name>.mp4
-        Falls back to the raw url_path for non-MP4 formats.
+        Construct the download URL for a recording.
+
+        CAS/WebRTC recordings require a signed URL obtained from the player
+        page, so they are handled separately via get_cas_download_url().
+        Classic recordings use the standard AC download paths.
         """
+        if recording.get("is_cas"):
+            return self.get_cas_download_url(recording)
+
         url_path = recording["url_path"].strip("/")
         name = recording["name"]
         fmt = recording["format"]
@@ -220,6 +230,32 @@ class ACClient:
         else:
             # Native recordings: download the archive zip
             return f"{self.base_url}/{url_path}?download=zip"
+
+    def get_cas_download_url(self, recording: dict) -> str:
+        """
+        Get the signed CAS download URL for a WebRTC recording.
+
+        CAS recordings are served from a CDN with time-limited signed URLs.
+        The URL is embedded in the recording player page HTML.
+        """
+        import re
+        url_path = recording["url_path"].strip("/")
+        player_url = f"{self.base_url}/{url_path}/"
+
+        resp = self._http.get(
+            player_url,
+            cookies={"BREEZESESSION": self.session_id},
+            timeout=self.timeout,
+        )
+        resp.raise_for_status()
+
+        match = re.search(
+            r'(https://[^"\'\s]+/static/recordings/[^"\'\s]+)',
+            resp.text,
+        )
+        if not match:
+            raise ACError("no-cas-url", "Could not find CAS download URL in player page")
+        return match.group(1)
 
     def stream_download(self, url: str, dest_path, resume_from: int = 0,
                         chunk_size: int = 1024 * 1024,
@@ -236,11 +272,13 @@ class ACClient:
             headers["Range"] = f"bytes={resume_from}-"
             logger.debug("Resuming download from byte %d", resume_from)
 
-        # Append session to URL for auth
-        sep = "&" if "?" in url else "?"
-        authed_url = f"{url}{sep}session={self.session_id}"
+        # Append session to URL for auth (skip for external CAS URLs
+        # which carry their own signed authentication)
+        if url.startswith(self.base_url):
+            sep = "&" if "?" in url else "?"
+            url = f"{url}{sep}session={self.session_id}"
 
-        resp = self._http.get(authed_url, headers=headers, stream=True,
+        resp = self._http.get(url, headers=headers, stream=True,
                               timeout=self.timeout)
         resp.raise_for_status()
 

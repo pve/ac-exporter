@@ -70,7 +70,8 @@ uv run ac-exporter queue clear
 
 ### 4. Handle non-MP4 recordings (optional)
 
-Native and FLV recordings can be converted to MP4 server-side before downloading:
+Native and FLV recordings can be converted to MP4 server-side before downloading,
+if the AC instance supports the `recording-job-submit` API:
 
 ```bash
 uv run ac-exporter convert
@@ -78,6 +79,9 @@ uv run ac-exporter convert
 
 This submits conversion jobs to AC and polls until complete.
 Converted recordings are automatically re-queued as MP4.
+
+> **Note:** Some hosted AC instances (e.g. AC 12.x) do not expose conversion
+> APIs. In that case, native recordings must be converted through the AC web UI.
 
 ### 5. Download
 
@@ -133,11 +137,12 @@ Tests cover all queue and DB logic without requiring an AC account or network.
 | `AC_DOWNLOAD_DIR` | No     | `./downloads`     | Where to save downloaded files     |
 | `AC_DB_PATH`    | No       | `./ac_exporter.db`| Path to the SQLite database        |
 
-## Notes on non-MP4 recordings
+## Notes on recording formats
 
 Adobe Connect recordings come in three formats:
 
-- **MP4** — downloaded directly, no conversion needed
+- **MP4 (CAS/WebRTC)** — newer recordings made with WebRTC. Detected automatically
+  during discovery and downloaded directly as MP4 via signed CAS CDN URLs.
 - **FLV** — older format, downloadable as-is; use `convert` to get MP4 first
 - **Native** — Connect-internal format (SWF/XML archive). Use `convert` to request
   server-side MP4 conversion, or download the raw archive for archival purposes.

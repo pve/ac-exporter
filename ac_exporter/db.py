@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS recordings (
     date_end        TEXT,
     duration        TEXT,
     format          TEXT NOT NULL DEFAULT 'unknown',
+    is_cas          INTEGER NOT NULL DEFAULT 0,
     conversion_job_id   TEXT,
     conversion_status   TEXT,
     status          TEXT NOT NULL DEFAULT 'idle',
@@ -80,6 +81,10 @@ def init_db(db_path: Optional[Path] = None) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")  # safe for concurrent reads
     conn.executescript(SCHEMA)
     conn.executescript(UPDATE_TIMESTAMP_TRIGGER)
+    # Migration: add is_cas column if missing (for existing databases)
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(recordings)").fetchall()}
+    if "is_cas" not in cols:
+        conn.execute("ALTER TABLE recordings ADD COLUMN is_cas INTEGER NOT NULL DEFAULT 0")
     conn.commit()
     return conn
 
@@ -108,13 +113,15 @@ def upsert_recording(conn: sqlite3.Connection, recording: dict) -> None:
     Only updates status/download fields if they are explicitly provided.
     Safe to call repeatedly during discovery without overwriting download progress.
     """
+    params = dict(recording)
+    params["is_cas"] = 1 if params.get("is_cas") else 0
     conn.execute("""
         INSERT INTO recordings (
             sco_id, name, folder_id, folder_path, url_path,
-            date_begin, date_end, duration, format
+            date_begin, date_end, duration, format, is_cas
         ) VALUES (
             :sco_id, :name, :folder_id, :folder_path, :url_path,
-            :date_begin, :date_end, :duration, :format
+            :date_begin, :date_end, :duration, :format, :is_cas
         )
         ON CONFLICT(sco_id) DO UPDATE SET
             name        = excluded.name,
@@ -124,8 +131,9 @@ def upsert_recording(conn: sqlite3.Connection, recording: dict) -> None:
             date_begin  = excluded.date_begin,
             date_end    = excluded.date_end,
             duration    = excluded.duration,
-            format      = excluded.format
-    """, recording)
+            format      = excluded.format,
+            is_cas      = excluded.is_cas
+    """, params)
 
 
 def update_status(conn: sqlite3.Connection, sco_id: str, status: str,
