@@ -1,0 +1,22 @@
+# Ignore Python cache files
+**/__pycache__/
+*.py[co]
+
+# Ignore system files
+.DS_Store
+
+# Ignore Python environment files
+*.env
+
+# Ignore lock files
+uv.lock
+
+# Ignore test/__pycache__ files
+tests/__pycache__/
+
+# Ignore files with sensitive information that could be added in the future
+config.yaml
+credentials.json
+
+# Exclude everything in the .git folder
+.git/
