@@ -30,7 +30,7 @@ def run_discovery(client: ACClient, conn, root_sco_id: Optional[str] = None) -> 
         shortcuts = client.get_shortcuts()
         logger.debug("Account shortcuts: %s", shortcuts)
         roots = []
-        for key in ("shared-meetings", "my-meetings", "my-content"):
+        for key in ("meetings", "my-meetings", "shared-meetings", "my-content"):
             if key in shortcuts:
                 roots.append((key, shortcuts[key], f"/{key}/"))
                 logger.info("Found shortcut: %s → SCO %s", key, shortcuts[key])
@@ -59,12 +59,15 @@ def _scan_folder(client: ACClient, conn, folder_sco_id: str,
     count = 0
 
     # First check if this folder itself has recordings (it might be a meeting)
-    recordings = client.list_recordings(folder_sco_id)
-    for rec in recordings:
-        rec["folder_path"] = folder_path
-        upsert_recording(conn, rec)
-        count += 1
-        logger.debug("  Recording: [%s] %s (%s)", rec["format"], rec["name"], rec["sco_id"])
+    try:
+        recordings = client.list_recordings(folder_sco_id)
+        for rec in recordings:
+            rec["folder_path"] = folder_path
+            upsert_recording(conn, rec)
+            count += 1
+            logger.debug("  Recording: [%s] %s (%s)", rec["format"], rec["name"], rec["sco_id"])
+    except Exception as e:
+        logger.debug("No recordings at folder level for SCO %s: %s", folder_sco_id, e)
 
     # Then recurse into sub-folders and meetings
     try:

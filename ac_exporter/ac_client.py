@@ -106,13 +106,15 @@ class ACClient:
         List immediate children of a folder SCO.
         Returns list of dicts with sco_id, type, name, icon.
         """
-        root = self._call("sco-contents", sco_id=folder_sco_id,
-                          filter_type="folder meeting")
+        root = self._call("sco-contents", sco_id=folder_sco_id)
         items = []
         for sco in root.findall(".//sco"):
+            sco_type = sco.get("type")
+            if sco_type not in ("folder", "meeting"):
+                continue
             items.append({
                 "sco_id":    sco.get("sco-id"),
-                "type":      sco.get("type"),
+                "type":      sco_type,
                 "icon":      sco.get("icon"),
                 "name":      self._text(sco, "name") or self._text(sco, "n") or "",
                 "url_path":  self._text(sco, "url-path") or "",
@@ -124,7 +126,7 @@ class ACClient:
         List all recordings for a given meeting or folder SCO.
         Returns list of recording dicts ready for db.upsert_recording().
         """
-        root = self._call("list-recordings", sco_id=sco_id)
+        root = self._call("list-recordings", folder_id=sco_id)
         recordings = []
         for sco in root.findall(".//sco"):
             icon = sco.get("icon", "")

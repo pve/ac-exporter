@@ -1,7 +1,11 @@
 {
   "permissions": {
     "allow": [
-      "Bash(git config:*)"
+      "Bash(git config:*)",
+      "Bash(test:*)",
+      "Bash(uv sync:*)",
+      "Bash(uv run:*)",
+      "Bash(/Users/peter/Documents/DocsMBPPve/apps/2026/ac-exporter/.venv/bin/python:*)"
     ]
   }
 }
