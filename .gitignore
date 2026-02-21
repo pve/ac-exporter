@@ -4,6 +4,8 @@ __pycache__/
 *.env
 .venv/
 uv.lock
-ac_exporter.db
+*.db
+*.db-wal
+*.db-shm
 downloads/
 *.csv
