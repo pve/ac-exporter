@@ -8,6 +8,8 @@
 # Ignore Python environment files
 *.env
 
+.venv/*
+
 # Ignore lock files
 uv.lock
 
@@ -20,3 +22,4 @@ credentials.json
 
 # Exclude everything in the .git folder
 .git/
+ac_exporter.db
