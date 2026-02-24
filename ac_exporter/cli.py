@@ -178,6 +178,16 @@ def queue_add(sco_ids):
         click.echo(f"✓ Queued {count} recording(s).")
 
 
+@queue.command("recover")
+def queue_recover():
+    """Requeue any recordings stuck in 'downloading' state (e.g. after a crash)."""
+    with _get_db_conn() as conn:
+        cursor = conn.execute(
+            "UPDATE recordings SET status = 'queued' WHERE status = 'downloading'"
+        )
+        click.echo(f"✓ Recovered {cursor.rowcount} stuck download(s).")
+
+
 @queue.command("clear")
 @click.confirmation_option(prompt="Reset all queued items back to idle?")
 def queue_clear():

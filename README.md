@@ -65,6 +65,9 @@ uv run ac-exporter queue add 12345 67890
 
 # Clear the queue (return to idle)
 uv run ac-exporter queue clear
+
+# Recover orphaned downloads (process crashed mid-download)
+uv run ac-exporter queue recover
 ```
 
 ### 4. Download
@@ -84,7 +87,16 @@ uv run ac-exporter queue retry
 uv run ac-exporter download
 ```
 
-### 6. Export inventory to CSV
+### 6. Verify downloads
+
+```bash
+uv run ac-exporter check
+```
+
+Checks every completed download: missing files, corrupt or empty ZIPs, and whether
+native archives contain audio and chat streams.
+
+### 7. Export inventory to CSV
 
 ```bash
 uv run ac-exporter export --output recordings.csv
