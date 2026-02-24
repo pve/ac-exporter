@@ -13,8 +13,6 @@ from typing import Optional
 class Status:
     IDLE = "idle"           # discovered, not yet queued
     QUEUED = "queued"       # marked for download in next run
-    CONVERTING = "converting"  # conversion job submitted to AC
-    READY = "ready"         # MP4 available on AC, ready to download
     DOWNLOADING = "downloading"  # currently being downloaded (or interrupted mid-download)
     DONE = "done"           # successfully downloaded
     FAILED = "failed"       # last attempt failed, can be requeued
@@ -40,8 +38,6 @@ CREATE TABLE IF NOT EXISTS recordings (
     duration        TEXT,
     format          TEXT NOT NULL DEFAULT 'unknown',
     is_cas          INTEGER NOT NULL DEFAULT 0,
-    conversion_job_id   TEXT,
-    conversion_status   TEXT,
     status          TEXT NOT NULL DEFAULT 'idle',
     local_path      TEXT,
     bytes_total     INTEGER,
@@ -140,9 +136,7 @@ def update_status(conn: sqlite3.Connection, sco_id: str, status: str,
                   error_message: Optional[str] = None,
                   local_path: Optional[str] = None,
                   bytes_total: Optional[int] = None,
-                  bytes_downloaded: Optional[int] = None,
-                  conversion_job_id: Optional[str] = None,
-                  conversion_status: Optional[str] = None) -> None:
+                  bytes_downloaded: Optional[int] = None) -> None:
     """Update the status (and optional fields) for a single recording."""
     fields = {"status": status, "sco_id": sco_id}
     set_clauses = ["status = :status", "last_attempt = datetime('now')"]
@@ -159,12 +153,6 @@ def update_status(conn: sqlite3.Connection, sco_id: str, status: str,
     if bytes_downloaded is not None:
         set_clauses.append("bytes_downloaded = :bytes_downloaded")
         fields["bytes_downloaded"] = bytes_downloaded
-    if conversion_job_id is not None:
-        set_clauses.append("conversion_job_id = :conversion_job_id")
-        fields["conversion_job_id"] = conversion_job_id
-    if conversion_status is not None:
-        set_clauses.append("conversion_status = :conversion_status")
-        fields["conversion_status"] = conversion_status
 
     conn.execute(
         f"UPDATE recordings SET {', '.join(set_clauses)} WHERE sco_id = :sco_id",
@@ -231,13 +219,6 @@ def get_queued(conn: sqlite3.Connection) -> list[sqlite3.Row]:
         WHERE status = 'queued'
         ORDER BY date_begin ASC NULLS LAST
     """).fetchall()
-
-
-def get_converting(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    """Return all recordings currently being converted."""
-    return conn.execute(
-        "SELECT * FROM recordings WHERE status = 'converting'"
-    ).fetchall()
 
 
 # ---------------------------------------------------------------------------

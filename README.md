@@ -47,7 +47,6 @@ queued              20       18.5 GB          0 B
 ----------------------------------------------------
 
 ── Format summary ──────────────────────────────────
-  flv           12 recording(s)
   mp4          241 recording(s)
   native        50 recording(s)
 ```
@@ -68,39 +67,24 @@ uv run ac-exporter queue add 12345 67890
 uv run ac-exporter queue clear
 ```
 
-### 4. Handle non-MP4 recordings (optional)
-
-Native and FLV recordings can be converted to MP4 server-side before downloading,
-if the AC instance supports the `recording-job-submit` API:
-
-```bash
-uv run ac-exporter convert
-```
-
-This submits conversion jobs to AC and polls until complete.
-Converted recordings are automatically re-queued as MP4.
-
-> **Note:** Some hosted AC instances (e.g. AC 12.x) do not expose conversion
-> APIs. In that case, native recordings must be converted through the AC web UI.
-
-### 5. Download
+### 4. Download
 
 ```bash
 uv run ac-exporter download
 ```
 
 - Only downloads queued items
-- Resumes partial downloads automatically
+- Resumes partial downloads automatically (except CAS/WebRTC — see below)
 - Safe to interrupt with Ctrl+C and re-run
 
-### 6. Retry failures
+### 5. Retry failures
 
 ```bash
 uv run ac-exporter queue retry
 uv run ac-exporter download
 ```
 
-### 7. Export inventory to CSV
+### 6. Export inventory to CSV
 
 ```bash
 uv run ac-exporter export --output recordings.csv
@@ -129,21 +113,73 @@ Tests cover all queue and DB logic without requiring an AC account or network.
 
 ## Environment variables
 
-| Variable        | Required | Default           | Description                        |
-|----------------|----------|-------------------|------------------------------------|
-| `AC_URL`        | Yes      | —                 | Base URL of your AC account        |
-| `AC_LOGIN`      | Yes      | —                 | Admin email address                |
-| `AC_PASSWORD`   | Yes      | —                 | Admin password                     |
-| `AC_DOWNLOAD_DIR` | No     | `./downloads`     | Where to save downloaded files     |
-| `AC_DB_PATH`    | No       | `./ac_exporter.db`| Path to the SQLite database        |
+| Variable          | Required | Default            | Description                    |
+|-------------------|----------|--------------------|--------------------------------|
+| `AC_URL`          | Yes      | —                  | Base URL of your AC account    |
+| `AC_LOGIN`        | Yes      | —                  | Admin email address            |
+| `AC_PASSWORD`     | Yes      | —                  | Admin password                 |
+| `AC_DOWNLOAD_DIR` | No       | `./downloads`      | Where to save downloaded files |
+| `AC_DB_PATH`      | No       | `./ac_exporter.db` | Path to the SQLite database    |
 
-## Notes on recording formats
+## Recording formats
 
-Adobe Connect recordings come in three formats:
+Adobe Connect recordings come in two formats:
 
-- **MP4 (CAS/WebRTC)** — newer recordings made with WebRTC. Detected automatically
-  during discovery and downloaded directly as MP4 via signed CAS CDN URLs.
-- **FLV** — older format, downloadable as-is; use `convert` to get MP4 first
-- **Native** — Connect-internal format (SWF/XML archive). Use `convert` to request
-  server-side MP4 conversion, or download the raw archive for archival purposes.
-  Native recordings converted to MP4 may lose some interactive elements.
+- **MP4 (CAS/WebRTC)** — modern recordings made with WebRTC. Downloaded directly
+  as MP4 via signed CDN URLs. Signed URLs are short-lived, so interrupted downloads
+  restart from scratch rather than resuming.
+
+- **Native** — older Connect-internal recordings. Downloaded as a ZIP archive
+  containing separate FLV video streams and MP3 audio files. The ZIP must be
+  processed locally (e.g. with ffmpeg) to produce a single playable file.
+  See the [Native recording format](#native-recording-format) section below.
+
+> **Note:** Some older hosted AC instances may also expose an FLV format.
+> These download the same way as native recordings.
+
+## Native recording format
+
+The downloaded ZIP contains per-stream files rather than a single playable file:
+
+| File pattern | Contents |
+|---|---|
+| `cameraVoip_N_M.flv` | Webcam video (VP6F) + audio (Nellymoser 22kHz mono). Only one N value typically has video; others are audio-only. |
+| `screenshare_N_M.flv` | Screen share video + audio |
+| `mainstream.flv` | Main recording stream (not always present) |
+| `*.mp3` | Extracted audio track(s) |
+| `indexstream.flv`, `transcriptstream.flv` | Index/transcript — skip |
+| `ftcontent*.flv`, `ftstage*.flv`, etc. | Slides/chat pods — skip |
+| `sco_metadata.xml`, `telephony-files.xml` | Recording metadata |
+
+In the filename `cameraVoip_N_M.flv`, **N** is the stream/participant index and
+**M** is a segment ID within that stream.
+
+### Reconstructing with ffmpeg
+
+**If the ZIP contains `mainstream.flv` and an MP3:**
+```bash
+ffmpeg -y -an -i mainstream.flv -vn -i audio.mp3 \
+  -c:v copy -c:a aac -shortest output.mp4
+```
+
+**If the ZIP contains only cameraVoip streams (no mainstream):**
+```bash
+# Extract audio from the largest cameraVoip stream
+ffmpeg -y -i cameraVoip_N_M.flv -vn -acodec libmp3lame -q:a 4 output.mp3
+
+# Or combine audio + webcam video into MP4
+ffmpeg -y -i cameraVoip_N_M.flv -c:v copy -c:a aac output.mp4
+```
+
+**If the ZIP has separate screenshare + cameraVoip (audio from one, video from the other):**
+```bash
+ffmpeg -i cameraVoip_N_M.flv -i screenshare_N_M.flv \
+  -c copy -map 0:a:0 -map 1:v:0 -shortest output.flv
+```
+
+> **Known issue:** FLV files from AC often contain invalid DTS timestamps, which
+> can cause audio/video drift (up to ~15 seconds in a 1-hour recording).
+> `-shortest` helps but doesn't fully solve this.
+
+> **Note:** Many older native recordings may have been purged from AC's storage
+> even though the metadata still exists. These download as empty or near-empty ZIPs.

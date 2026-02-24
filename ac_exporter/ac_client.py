@@ -175,36 +175,6 @@ class ACClient:
         return meetings
 
     # ------------------------------------------------------------------
-    # Recording conversion (native → MP4)
-    # ------------------------------------------------------------------
-
-    def submit_conversion_job(self, recording_sco_id: str) -> Optional[str]:
-        """
-        Ask AC to convert a native recording to MP4.
-        Returns the job ID, or None if AC doesn't support it for this recording.
-        """
-        try:
-            root = self._call("recording-job-submit",
-                              sco_id=recording_sco_id,
-                              job_type="mp4")
-            job = root.find(".//job")
-            return job.get("job-id") if job is not None else None
-        except ACError as e:
-            logger.warning("Conversion job failed for %s: %s", recording_sco_id, e)
-            return None
-
-    def get_conversion_status(self, job_id: str) -> str:
-        """
-        Poll conversion job status.
-        Returns one of: 'pending', 'processing', 'done', 'failed'
-        """
-        root = self._call("recording-job-status", job_id=job_id)
-        job = root.find(".//job")
-        if job is None:
-            return "failed"
-        return job.get("status", "failed").lower()
-
-    # ------------------------------------------------------------------
     # Download helpers
     # ------------------------------------------------------------------
 
@@ -229,7 +199,7 @@ class ACClient:
             return f"{self.base_url}/{url_path}output/{name}.flv"
         else:
             # Native recordings: download the archive zip
-            return f"{self.base_url}/{url_path}?download=zip"
+            return f"{self.base_url}/{url_path}/output/{url_path}.zip?download=zip"
 
     def get_cas_download_url(self, recording: dict) -> str:
         """
@@ -272,14 +242,13 @@ class ACClient:
             headers["Range"] = f"bytes={resume_from}-"
             logger.debug("Resuming download from byte %d", resume_from)
 
-        # Append session to URL for auth (skip for external CAS URLs
-        # which carry their own signed authentication)
-        if url.startswith(self.base_url):
-            sep = "&" if "?" in url else "?"
-            url = f"{url}{sep}session={self.session_id}"
-
+        # Auth is handled by the BREEZESESSION cookie in self._http's
+        # cookie jar. CAS URLs carry their own signed authentication.
+        # Use a long read timeout: AC packages native ZIPs on-the-fly and can
+        # take well over 30 seconds to start streaming for large recordings.
+        download_timeout = (self.timeout, 300)
         resp = self._http.get(url, headers=headers, stream=True,
-                              timeout=self.timeout)
+                              timeout=download_timeout)
         resp.raise_for_status()
 
         total = None

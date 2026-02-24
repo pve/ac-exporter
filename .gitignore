@@ -9,3 +9,8 @@ uv.lock
 *.db-shm
 downloads/
 *.csv
+tmp/
+.claude/settings.local.json
+.gitignore
+foo
+.claude/settings.local.json

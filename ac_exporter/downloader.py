@@ -43,13 +43,27 @@ def download_recording(
     dest = download_dir / f"{name}_{sco_id}{ext}"
 
     # How many bytes do we already have on disk?
+    # CAS recordings use short-lived signed URLs that don't support Range,
+    # so we always start fresh for those.
+    is_cas = recording["is_cas"] if "is_cas" in recording.keys() else False
     resume_from = 0
     if dest.exists():
-        resume_from = dest.stat().st_size
-        if resume_from > 0:
-            logger.info("Resuming %s from byte %d", name, resume_from)
+        if is_cas:
+            dest.unlink()
+            logger.info("Removing partial CAS file %s (resume not supported)", name)
+        else:
+            resume_from = dest.stat().st_size
+            if resume_from > 0:
+                logger.info("Resuming %s from byte %d", name, resume_from)
 
-    url = client.get_recording_download_url(dict(recording))
+    try:
+        url = client.get_recording_download_url(dict(recording))
+    except Exception as e:
+        logger.error("✗ Failed to get download URL: %s — %s", name, e)
+        update_status(conn, sco_id, Status.FAILED, error_message=str(e))
+        conn.commit()
+        return False
+
     logger.info("Downloading [%s] %s → %s", fmt.upper(), name, dest.name)
 
     if dry_run:

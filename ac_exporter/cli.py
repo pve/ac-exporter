@@ -5,8 +5,8 @@ Commands:
     discover    Walk AC folder tree, populate DB with all recordings
     report      Print status summary table
     queue       Manage the download queue
-    convert     Submit conversion jobs for native/FLV recordings
     download    Download all queued recordings
+    check       Verify integrity of downloaded files
 """
 
 import logging
@@ -212,87 +212,6 @@ def queue_list():
 
 
 # ------------------------------------------------------------------
-# convert
-# ------------------------------------------------------------------
-
-@cli.command()
-@click.option("--poll-interval", default=30, show_default=True,
-              help="Seconds between job status polls.")
-@click.option("--formats", default="native,flv",
-              help="Comma-separated list of formats to convert (default: native,flv).")
-def convert(poll_interval, formats):
-    """
-    Submit conversion jobs for queued non-MP4 recordings,
-    then poll until complete. Marks converted recordings as 'ready'.
-    """
-    import time
-    from .db import get_queued, get_converting, update_status, Status, init_db, get_db_path
-
-    target_formats = [f.strip() for f in formats.split(",")]
-    db_path = get_db_path()
-    conn = init_db(db_path)
-    client = _get_client()
-
-    try:
-        # Submit jobs for queued non-MP4 items
-        queued = get_queued(conn)
-        to_convert = [r for r in queued if r["format"] in target_formats]
-
-        if not to_convert:
-            click.echo("No queued recordings need conversion.")
-        else:
-            click.echo(f"Submitting {len(to_convert)} conversion job(s)...")
-            for rec in to_convert:
-                job_id = client.submit_conversion_job(rec["sco_id"])
-                if job_id:
-                    update_status(conn, rec["sco_id"], Status.CONVERTING,
-                                  conversion_job_id=job_id,
-                                  conversion_status="pending")
-                    click.echo(f"  Submitted job {job_id} for: {rec['name']}")
-                else:
-                    update_status(conn, rec["sco_id"], Status.FAILED,
-                                  error_message="Could not submit conversion job")
-                    click.echo(f"  ✗ Could not submit job for: {rec['name']}")
-            conn.commit()
-
-        # Poll until all converting jobs are done
-        while True:
-            converting = get_converting(conn)
-            if not converting:
-                break
-
-            click.echo(f"\nPolling {len(converting)} job(s)...")
-            all_done = True
-            for rec in converting:
-                job_id = rec["conversion_job_id"]
-                status = client.get_conversion_status(job_id)
-                click.echo(f"  Job {job_id} ({rec['name']}): {status}")
-
-                if status == "done":
-                    update_status(conn, rec["sco_id"], Status.QUEUED,
-                                  conversion_status="done",
-                                  format="mp4")  # now downloadable as MP4
-                elif status == "failed":
-                    update_status(conn, rec["sco_id"], Status.FAILED,
-                                  conversion_status="failed",
-                                  error_message="Conversion job failed on AC server")
-                else:
-                    all_done = False  # still pending/processing
-
-            conn.commit()
-            if all_done:
-                break
-            click.echo(f"Waiting {poll_interval}s...")
-            time.sleep(poll_interval)
-
-        click.echo("\n✓ Conversion phase complete.")
-
-    finally:
-        client.logout()
-        conn.close()
-
-
-# ------------------------------------------------------------------
 # download
 # ------------------------------------------------------------------
 
@@ -333,6 +252,100 @@ def download(dry_run, download_dir):
     finally:
         client.logout()
         conn.close()
+
+
+# ------------------------------------------------------------------
+# check
+# ------------------------------------------------------------------
+
+@cli.command()
+def check():
+    """
+    Verify integrity of all downloaded recordings.
+
+    For native ZIPs: checks the archive is valid and reports whether it
+    contains audio streams (cameraVoip_*.flv, *.mp3) and chat files (ftchat*.flv).
+    For MP4s: checks the file exists and is non-empty.
+    """
+    import zipfile
+    from .db import init_db, get_db_path, all_recordings
+
+    db_path = get_db_path()
+    if not db_path.exists():
+        click.echo("No database found. Run 'discover' first.")
+        return
+
+    conn = init_db(db_path)
+    rows = [r for r in all_recordings(conn) if r["status"] == "done"]
+    conn.close()
+
+    if not rows:
+        click.echo("No completed downloads to check.")
+        return
+
+    counts = {"ok": 0, "missing": 0, "corrupt": 0, "empty_zip": 0}
+    issues = []
+
+    for rec in rows:
+        name = rec["name"]
+        path = rec["local_path"]
+        fmt = rec["format"]
+
+        if not path or not Path(path).exists():
+            counts["missing"] += 1
+            issues.append(("MISSING", fmt, name, "file not found on disk"))
+            continue
+
+        p = Path(path)
+
+        if fmt == "mp4":
+            if p.stat().st_size == 0:
+                counts["corrupt"] += 1
+                issues.append(("EMPTY", fmt, name, "0-byte file"))
+            else:
+                counts["ok"] += 1
+
+        elif fmt in ("native", "flv"):
+            try:
+                with zipfile.ZipFile(p) as zf:
+                    bad = zf.testzip()
+                    if bad:
+                        counts["corrupt"] += 1
+                        issues.append(("CORRUPT", fmt, name, f"bad CRC on {bad}"))
+                        continue
+
+                    names = zf.namelist()
+                    audio = [n for n in names if
+                             (n.startswith("cameraVoip") and n.endswith(".flv"))
+                             or n.endswith(".mp3")]
+                    chat  = [n for n in names if n.startswith("ftchat")]
+
+                    if not names:
+                        counts["empty_zip"] += 1
+                        issues.append(("EMPTY", fmt, name,
+                                       "ZIP is empty (recording purged from AC)"))
+                    else:
+                        counts["ok"] += 1
+                        if not audio:
+                            issues.append(("NO-AUDIO", fmt, name,
+                                           f"{len(names)} files but no audio streams"))
+            except zipfile.BadZipFile:
+                counts["corrupt"] += 1
+                issues.append(("CORRUPT", fmt, name, "not a valid ZIP"))
+
+    total = len(rows)
+    click.echo(f"\n── Check results ({total} done recordings) ─────────────")
+    click.echo(f"  OK          {counts['ok']}")
+    click.echo(f"  Missing     {counts['missing']}")
+    click.echo(f"  Corrupt     {counts['corrupt']}")
+    click.echo(f"  Empty ZIP   {counts['empty_zip']}")
+
+    if issues:
+        click.echo(f"\n── Issues ──────────────────────────────────────────")
+        click.echo(f"{'Status':<10} {'Fmt':<8} {'Note':<30} Name")
+        click.echo("-" * 80)
+        for status, fmt, name, note in issues:
+            click.echo(f"{status:<10} {fmt:<8} {note:<30} {name[:60]}")
 
 
 # ------------------------------------------------------------------
