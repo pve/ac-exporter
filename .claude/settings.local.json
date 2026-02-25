@@ -12,7 +12,29 @@
       "WebFetch(domain:github.com)",
       "WebFetch(domain:blog.immontilla.eu)",
       "WebFetch(domain:community.adobe.com)",
-      "WebFetch(domain:blogs.connectusers.com)"
+      "WebFetch(domain:blogs.connectusers.com)",
+      "WebFetch(domain:superuser.com)",
+      "Bash(python3:*)",
+      "Bash(ls:*)",
+      "Bash(zipinfo:*)",
+      "Bash(ffmpeg:*)",
+      "Bash(unzip:*)",
+      "Bash(sqlite3 /Users/peter/Documents/DocsMBPPve/apps/2026/ac-exporter/ac_exporter.db \"SELECT status, format, COUNT\\(*\\) FROM recordings GROUP BY status, format ORDER BY status, format;\" 2>/dev/null)",
+      "Bash(sqlite3 /Users/peter/Documents/DocsMBPPve/apps/2026/ac-exporter/ac_exporter.db \"SELECT sco_id, name, url_path, format, file_size_bytes FROM recordings WHERE sco_id=7799799923;\")",
+      "Bash(sqlite3 /Users/peter/Documents/DocsMBPPve/apps/2026/ac-exporter/ac_exporter.db \"SELECT format, COUNT\\(*\\), SUM\\(bytes_downloaded\\), SUM\\(bytes_total\\) FROM recordings WHERE status='done' GROUP BY format;\")",
+      "Bash(sqlite3 /Users/peter/Documents/DocsMBPPve/apps/2026/ac-exporter/ac_exporter.db \"SELECT sco_id, name, format, status, bytes_downloaded, bytes_total FROM recordings WHERE status='downloading';\")",
+      "Bash(sqlite3 /Users/peter/Documents/DocsMBPPve/apps/2026/ac-exporter/ac_exporter.db \"SELECT sco_id, name, status, bytes_downloaded, bytes_total, error_message FROM recordings WHERE status IN \\('downloading', 'failed'\\);\")",
+      "Bash(pgrep -la \"ac-exporter\\\\|python\" 2>/dev/null | grep -v grep)",
+      "Bash(git -C /Users/peter/Documents/DocsMBPPve/apps/2026/ac-exporter add README.md ac_exporter/cli.py && git -C /Users/peter/Documents/DocsMBPPve/apps/2026/ac-exporter commit -m \"$\\(cat <<'EOF'\nAdd queue recover command and check/recover to README\n\n- queue recover: resets stuck 'downloading' records back to 'queued'\n  so they are picked up on the next download run \\(handles process crashes\\)\n- README: document check and queue recover commands\n\nCo-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>\nEOF\n\\)\")",
+      "Bash(sqlite3 /Users/peter/Documents/DocsMBPPve/apps/2026/ac-exporter/ac_exporter.db \"SELECT COUNT\\(*\\) FROM recordings WHERE status='queued';\")",
+      "Bash(sqlite3 /Users/peter/Documents/DocsMBPPve/apps/2026/ac-exporter/ac_exporter.db \"UPDATE recordings SET status='done' WHERE status='queued' AND format='native';\"\nsqlite3 /Users/peter/Documents/DocsMBPPve/apps/2026/ac-exporter/ac_exporter.db \"SELECT COUNT\\(*\\) FROM recordings WHERE status='queued';\")",
+      "Bash(sqlite3 /Users/peter/Documents/DocsMBPPve/apps/2026/ac-exporter/ac_exporter.db \"SELECT local_path FROM recordings WHERE name LIKE 'Docker Risk%' LIMIT 1;\")",
+      "Bash(sqlite3 /Users/peter/Documents/DocsMBPPve/apps/2026/ac-exporter/ac_exporter.db \"SELECT name, local_path, status FROM recordings WHERE name LIKE 'Docker%' LIMIT 5;\")",
+      "Bash(sqlite3 /Users/peter/Documents/DocsMBPPve/apps/2026/ac-exporter/ac_exporter.db \"SELECT COUNT\\(*\\) FROM recordings WHERE status='done' AND format='native' AND local_path IS NULL;\nSELECT COUNT\\(*\\) FROM recordings WHERE status='done' AND format='native' AND local_path IS NOT NULL;\")",
+      "Bash(sqlite3 /Users/peter/Documents/DocsMBPPve/apps/2026/ac-exporter/ac_exporter.db \"SELECT sco_id, url_path, local_path FROM recordings WHERE name LIKE 'CCSK50 live online training day 1_0';\")",
+      "Bash(sqlite3 /Users/peter/Documents/DocsMBPPve/apps/2026/ac-exporter/ac_exporter.db \"SELECT sco_id, name FROM recordings WHERE name LIKE 'CCSK50%' OR name LIKE 'Cloud Security%2jun%' OR name LIKE 'Docker Risk%' OR name LIKE 'CCSK Webinar%' OR name LIKE 'Cloud Alumni%' OR name LIKE 'Docker%aug%' OR name LIKE 'Docker webinar%' OR name LIKE 'Pragmatic%';\" | head -30)",
+      "Bash(sqlite3 /Users/peter/Documents/DocsMBPPve/apps/2026/ac-exporter/ac_exporter.db \"SELECT status, COUNT\\(*\\) FROM recordings WHERE status IN \\('queued','done','failed','downloading'\\) GROUP BY status;\")",
+      "Bash(sqlite3 /Users/peter/Documents/DocsMBPPve/apps/2026/ac-exporter/ac_exporter.db \"SELECT sco_id, name, status, error_message FROM recordings WHERE status IN \\('failed', 'queued', 'downloading'\\);\")"
     ]
   }
 }
